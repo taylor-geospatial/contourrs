@@ -30,6 +30,27 @@ macro_rules! impl_raster_value {
 
 impl_raster_value!(u8, u16, u32, i16, i32, f32);
 
+/// Integer raster values that can index a label lookup table.
+pub trait LabelValue: RasterValue {
+    /// Index into a lookup table, or `None` for negative values.
+    fn label_index(self) -> Option<usize>;
+}
+
+macro_rules! impl_label_value {
+    ($($t:ty),+) => {
+        $(
+            impl LabelValue for $t {
+                #[inline]
+                fn label_index(self) -> Option<usize> {
+                    usize::try_from(self).ok()
+                }
+            }
+        )+
+    };
+}
+
+impl_label_value!(u8, u16, u32, i16, i32);
+
 impl RasterValue for f64 {
     #[inline]
     fn to_f64_value(self) -> f64 {

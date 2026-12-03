@@ -110,6 +110,29 @@ mask = raster != 0  # exclude nodata
 results = shapes(raster, mask=mask, connectivity=4)
 ```
 
+### Selecting label ids with `keep`
+
+Trace only some label ids without building a raster-sized mask. `keep` is a 1D bool lookup table indexed by label value; negative and out-of-range labels are excluded, and `mask`/`nodata` still apply:
+
+```python
+import numpy as np
+from contourrs import shapes_arrow
+
+labels = np.random.default_rng(0).integers(0, 1000, (4096, 4096), dtype=np.int32)
+keep = np.zeros(1000, dtype=bool)
+keep[[3, 17, 512]] = True
+
+# Same output as shapes_arrow(labels, mask=keep[labels]).
+table = shapes_arrow(labels, keep=keep)
+
+# Column windows of a C-contiguous array are read in place, without a copy.
+c0, c1 = 1024, 2048
+a, b, c, d, e, f = 10, 0, 500000, 0, -10, 4500000
+window = shapes_arrow(
+    labels[:, c0:c1], keep=keep, transform=(a, b, c + c0 * a, d, e, f)
+)
+```
+
 ### With affine transform
 
 Apply a georeferencing transform to output coordinates:

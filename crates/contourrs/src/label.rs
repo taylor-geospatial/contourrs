@@ -24,7 +24,7 @@ pub struct LabelResult {
 /// Missing entries in a short mask exclude those pixels.
 ///
 /// # Panics
-/// Panics if the grid dimensions do not match its buffer, or the number of
+/// Panics if the grid buffer is shorter than its dimensions, or the number of
 /// provisional regions reaches the reserved `u32::MAX` mask sentinel.
 pub fn label_regions<T: RasterValue>(
     grid: &RasterGrid<T>,
@@ -32,77 +32,86 @@ pub fn label_regions<T: RasterValue>(
     connectivity: Connectivity,
 ) -> LabelResult {
     let w = grid.width;
-    let h = grid.height;
+    let rows: Vec<&[T]> = if w == 0 {
+        vec![&[][..]; grid.height]
+    } else {
+        grid.data[..w * grid.height].chunks_exact(w).collect()
+    };
+    match mask {
+        Some(m) => label_rows(&rows, w, connectivity, |row, col, _| {
+            m.get(row * w + col).copied() == Some(true)
+        }),
+        None => label_rows(&rows, w, connectivity, |_, _, _| true),
+    }
+}
+
+/// Label row slices, tracing only pixels for which `include(row, col, value)`
+/// holds. Labels are stored densely, `width` per row, whatever the row layout.
+///
+/// # Panics
+/// Panics if a row holds fewer than `width` samples, or the number of
+/// provisional regions reaches the reserved `u32::MAX` mask sentinel.
+pub(crate) fn label_rows<T, F>(
+    rows: &[&[T]],
+    width: usize,
+    connectivity: Connectivity,
+    mut include: F,
+) -> LabelResult
+where
+    T: RasterValue,
+    F: FnMut(usize, usize, T) -> bool,
+{
+    let w = width;
+    let h = rows.len();
     let n = w * h;
-    let data = grid.data;
 
     let mut labels = vec![0u32; n];
     let mut uf = UnionFind::new(0);
     let mut next_label = 0u32;
 
-    for row in 0..h {
+    for (row, &cur) in rows.iter().enumerate() {
+        let cur = &cur[..w];
+        let prev: Option<&[T]> = row.checked_sub(1).map(|r| &rows[r][..w]);
         for col in 0..w {
             let idx = row * w + col;
+            let val = cur[col];
 
-            // Skip masked-out pixels
-            if let Some(m) = mask {
-                if m.get(idx).copied() != Some(true) {
-                    labels[idx] = u32::MAX; // sentinel for masked
-                    continue;
-                }
+            // Skip excluded pixels
+            if !include(row, col, val) {
+                labels[idx] = u32::MAX; // sentinel for masked
+                continue;
             }
 
             // The scan and neighbor guards establish coordinates. Reuse their
-            // flat indices instead of repeating checked coordinate arithmetic.
-            let val = data[idx];
+            // flat label indices; samples come from the current and previous rows.
             let mut merged_label: Option<u32> = None;
+            let mut merge = |nidx: usize, neighbor: T, labels: &[u32]| {
+                if labels[nidx] != u32::MAX && neighbor == val {
+                    let root = uf.find(labels[nidx]);
+                    merged_label = Some(match merged_label {
+                        Some(existing) => uf.union(existing, root),
+                        None => root,
+                    });
+                }
+            };
 
             // Check west neighbor
             if col > 0 {
-                let nidx = idx - 1;
-                if labels[nidx] != u32::MAX && data[nidx] == val {
-                    let root = uf.find(labels[nidx]);
-                    merged_label = Some(match merged_label {
-                        Some(existing) => uf.union(existing, root),
-                        None => root,
-                    });
-                }
+                merge(idx - 1, cur[col - 1], &labels);
             }
 
-            // Check north neighbor
-            if row > 0 {
-                let nidx = idx - w;
-                if labels[nidx] != u32::MAX && data[nidx] == val {
-                    let root = uf.find(labels[nidx]);
-                    merged_label = Some(match merged_label {
-                        Some(existing) => uf.union(existing, root),
-                        None => root,
-                    });
-                }
-            }
+            if let Some(prev) = prev {
+                // Check north neighbor
+                merge(idx - w, prev[col], &labels);
 
-            if connectivity == Connectivity::Eight {
-                // Check northwest neighbor
-                if col > 0 && row > 0 {
-                    let nidx = (row - 1) * w + (col - 1);
-                    if labels[nidx] != u32::MAX && data[nidx] == val {
-                        let root = uf.find(labels[nidx]);
-                        merged_label = Some(match merged_label {
-                            Some(existing) => uf.union(existing, root),
-                            None => root,
-                        });
+                if connectivity == Connectivity::Eight {
+                    // Check northwest neighbor
+                    if col > 0 {
+                        merge(idx - w - 1, prev[col - 1], &labels);
                     }
-                }
-
-                // Check northeast neighbor
-                if col + 1 < w && row > 0 {
-                    let nidx = (row - 1) * w + (col + 1);
-                    if labels[nidx] != u32::MAX && data[nidx] == val {
-                        let root = uf.find(labels[nidx]);
-                        merged_label = Some(match merged_label {
-                            Some(existing) => uf.union(existing, root),
-                            None => root,
-                        });
+                    // Check northeast neighbor
+                    if col + 1 < w {
+                        merge(idx - w + 1, prev[col + 1], &labels);
                     }
                 }
             }
@@ -121,14 +130,16 @@ pub fn label_regions<T: RasterValue>(
     // Resolve all labels to canonical roots and record one representative value
     let mut values = vec![0.0f64; next_label as usize];
     let mut seen = vec![false; next_label as usize];
-    for (idx, label) in labels.iter_mut().enumerate() {
-        if *label != u32::MAX {
-            let root = uf.find(*label);
-            *label = root;
-            let root_idx = root as usize;
-            if !seen[root_idx] {
-                values[root_idx] = data[idx].to_f64_value();
-                seen[root_idx] = true;
+    for (row, &cur) in rows.iter().enumerate() {
+        for (label, &value) in labels[row * w..(row + 1) * w].iter_mut().zip(cur) {
+            if *label != u32::MAX {
+                let root = uf.find(*label);
+                *label = root;
+                let root_idx = root as usize;
+                if !seen[root_idx] {
+                    values[root_idx] = value.to_f64_value();
+                    seen[root_idx] = true;
+                }
             }
         }
     }

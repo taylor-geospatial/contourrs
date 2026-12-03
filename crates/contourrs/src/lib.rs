@@ -15,14 +15,18 @@ pub mod raster;
 pub mod trace;
 pub mod transform;
 mod union_find;
+pub mod view;
 
+#[cfg(test)]
+mod keep_tests;
 #[cfg(test)]
 mod polygonize_regressions;
 
 pub use connectivity::Connectivity;
 pub use contour::contours;
-pub use raster::{RasterGrid, RasterValue};
+pub use raster::{LabelValue, RasterGrid, RasterValue};
 pub use transform::AffineTransform;
+pub use view::RowView;
 
 use geo_types::Polygon;
 
@@ -56,9 +60,77 @@ pub fn polygonize<T: RasterValue>(
 
     // Pass 1: Label connected regions
     let label_result = label::label_regions(grid, mask, connectivity);
+    trace_labels(&label_result, transform)
+}
 
-    // Pass 2: Trace boundaries and assemble polygons
-    let polygons = trace::trace_polygons(&label_result, &transform);
+/// Polygonize a row-sliced raster view, such as a column window of a larger
+/// buffer, without copying it.
+///
+/// Output is identical to [`polygonize`] on a contiguous copy of the view.
+/// `mask` (true = include pixel) is indexed by the same `(col, row)` as
+/// `source`; entries it does not cover exclude those pixels.
+///
+/// # Panics
+/// Panics if the number of provisional regions exceeds the `u32` label capacity.
+pub fn polygonize_rows<T: RasterValue>(
+    source: RowView<'_, T>,
+    mask: Option<RowView<'_, bool>>,
+    connectivity: Connectivity,
+    transform: AffineTransform,
+) -> Vec<(Polygon<f64>, f64)> {
+    let (rows, width) = (source.rows(), source.width());
+    let label_result = match mask {
+        Some(mask) => label::label_rows(rows, width, connectivity, |row, col, _| {
+            mask.get(col, row).copied() == Some(true)
+        }),
+        None => label::label_rows(rows, width, connectivity, |_, _, _| true),
+    };
+    trace_labels(&label_result, transform)
+}
+
+/// Polygonize only the label values selected by a lookup table.
+///
+/// A pixel with value `v` is traced when `keep[v]` is true; negative values
+/// and values at or beyond `keep.len()` are excluded. The table is evaluated
+/// per pixel, so no raster-sized mask is built. Output is identical to
+/// [`polygonize_rows`] with the mask `keep[source]`, combined by AND with
+/// `mask` when one is given.
+///
+/// # Panics
+/// Panics if the number of provisional regions exceeds the `u32` label capacity.
+pub fn polygonize_rows_keep<T: LabelValue>(
+    source: RowView<'_, T>,
+    mask: Option<RowView<'_, bool>>,
+    keep: &[bool],
+    connectivity: Connectivity,
+    transform: AffineTransform,
+) -> Vec<(Polygon<f64>, f64)> {
+    let kept = |value: T| {
+        value
+            .label_index()
+            .and_then(|index| keep.get(index))
+            .copied()
+            .unwrap_or(false)
+    };
+    let (rows, width) = (source.rows(), source.width());
+    let label_result = match mask {
+        Some(mask) => label::label_rows(rows, width, connectivity, |row, col, value| {
+            mask.get(col, row).copied() == Some(true) && kept(value)
+        }),
+        None => label::label_rows(rows, width, connectivity, |_, _, value| kept(value)),
+    };
+    trace_labels(&label_result, transform)
+}
+
+/// Pass 2: trace boundaries, assemble polygons and normalize ring orientation.
+fn trace_labels(
+    label_result: &label::LabelResult,
+    transform: AffineTransform,
+) -> Vec<(Polygon<f64>, f64)> {
+    if label_result.width == 0 || label_result.height == 0 {
+        return Vec::new();
+    }
+    let polygons = trace::trace_polygons(label_result, &transform);
 
     // Normalize ring orientations (exterior CCW, holes CW)
     polygons

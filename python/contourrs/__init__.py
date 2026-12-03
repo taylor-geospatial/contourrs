@@ -47,6 +47,12 @@ def _resolve_source_and_mask(
     return source_arr, np.logical_and(mask_arr, nodata_mask)
 
 
+def _resolve_keep(keep: Any) -> np.ndarray[Any, Any] | None:
+    # Lists of bools become arrays; anything else, such as an array of label
+    # ids rather than a lookup table, is rejected by the native layer.
+    return None if keep is None else np.asarray(keep)
+
+
 def _normalize_transform(transform: object) -> tuple[float, ...] | None:
     if transform is None:
         return None
@@ -71,6 +77,8 @@ def shapes(
     connectivity: int = 4,
     transform: object = None,
     nodata: object = None,
+    *,
+    keep: Any = None,
 ):
     source_arr, resolved_mask = _resolve_source_and_mask(
         source, mask=mask, nodata=nodata
@@ -81,6 +89,7 @@ def shapes(
         mask=resolved_mask,
         connectivity=connectivity,
         transform=resolved_transform,
+        keep=_resolve_keep(keep),
     )
 
 
@@ -90,6 +99,8 @@ def shapes_arrow(
     connectivity: int = 4,
     transform: object = None,
     nodata: object = None,
+    *,
+    keep: Any = None,
 ):
     source_arr, resolved_mask = _resolve_source_and_mask(
         source, mask=mask, nodata=nodata
@@ -100,6 +111,7 @@ def shapes_arrow(
         mask=resolved_mask,
         connectivity=connectivity,
         transform=resolved_transform,
+        keep=_resolve_keep(keep),
     )
 
 
