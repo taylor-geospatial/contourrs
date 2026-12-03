@@ -111,7 +111,8 @@ table = shapes_arrow(
 
 - `True` entries in `mask` include samples. Use `nodata=0` to exclude zeros or `nodata=np.nan` to exclude NaNs.
 - `transform` accepts an `affine.Affine` or the six coefficients `(a, b, c, d, e, f)` used by rasterio.
-- Inputs and masks must be two-dimensional and C-contiguous. Use `np.ascontiguousarray()` after slicing or transposing when needed.
+- `shapes()` and `shapes_arrow()` also accept `keep`, a 1D bool lookup table indexed by label value: only labels `v` with `keep[v]` are traced, without building a raster-sized mask.
+- Inputs and masks must be two-dimensional with contiguous rows. Windows such as `labels[r0:r1, c0:c1]` of a C-contiguous array are read without copying by `shapes()`; use `np.ascontiguousarray()` after transposing or column-stepping.
 - Accepted dtypes are `uint8`, `uint16`, `uint32`, `int16`, `int32`, `float32`, and `float64`.
 
 Polygonization follows pixel edges; contours interpolate between samples at integer `(column, row)` coordinates.

@@ -17,6 +17,8 @@ def shapes(
     connectivity: int = 4,
     transform: TransformLike = None,
     nodata: float | None = None,
+    *,
+    keep: NDArray[np.bool_] | None = None,
 ) -> list[tuple[dict, float]]:
     """Extract polygon shapes from a raster array.
 
@@ -24,6 +26,8 @@ def shapes(
     ----------
     source : NDArray
         2D numpy array of raster values (uint8/16/32, int16/32, float32/64).
+        C-contiguous, or a view whose rows are contiguous such as
+        ``a[r0:r1, c0:c1]``; such views are read without copying.
     mask : NDArray[np.bool_], optional
         2D boolean array. True = include pixel, False = exclude.
     connectivity : int, optional
@@ -35,6 +39,13 @@ def shapes(
         Pixels equal to this value are excluded. Pass ``np.nan`` to exclude
         NaN pixels. If both ``mask`` and ``nodata`` are given the effective
         mask is ``mask & (source != nodata)``.
+    keep : NDArray[np.bool_], optional
+        1D boolean lookup table indexed by label value. A pixel with value
+        ``v`` is traced only if ``0 <= v < len(keep)`` and ``keep[v]``;
+        negative and out-of-range values are excluded. Combined by AND with
+        ``mask`` and ``nodata``. Integer sources only. Evaluated per pixel,
+        so no raster-sized mask is allocated; the result equals
+        ``shapes(source, mask=keep[source])`` for in-range labels.
 
     Returns
     -------
@@ -49,6 +60,8 @@ def shapes_arrow(
     connectivity: int = 4,
     transform: TransformLike = None,
     nodata: float | None = None,
+    *,
+    keep: NDArray[np.bool_] | None = None,
 ) -> pyarrow.Table:
     """Extract polygon shapes as a PyArrow Table with WKB geometry.
 
@@ -59,6 +72,8 @@ def shapes_arrow(
     ----------
     source : NDArray
         2D numpy array of raster values (uint8/16/32, int16/32, float32/64).
+        C-contiguous, or a view whose rows are contiguous such as
+        ``a[r0:r1, c0:c1]``; such views are read without copying.
     mask : NDArray[np.bool_], optional
         2D boolean array. True = include pixel, False = exclude.
     connectivity : int, optional
@@ -69,6 +84,13 @@ def shapes_arrow(
     nodata : int or float, optional
         Pixels equal to this value are excluded. Pass ``np.nan`` to exclude
         NaN pixels.
+    keep : NDArray[np.bool_], optional
+        1D boolean lookup table indexed by label value. A pixel with value
+        ``v`` is traced only if ``0 <= v < len(keep)`` and ``keep[v]``;
+        negative and out-of-range values are excluded. Combined by AND with
+        ``mask`` and ``nodata``. Integer sources only. Evaluated per pixel,
+        so no raster-sized mask is allocated; the result equals
+        ``shapes(source, mask=keep[source])`` for in-range labels.
 
     Returns
     -------
@@ -93,6 +115,8 @@ def contours(
     ----------
     source : NDArray
         2D numpy array of raster values (uint8/16/32, int16/32, float32/64).
+        C-contiguous, or a view whose rows are contiguous such as
+        ``a[r0:r1, c0:c1]``; contours copy such views into a contiguous buffer.
     thresholds : list[float]
         Break values. Bands are formed from consecutive pairs.
         At least 2 thresholds required.
@@ -128,6 +152,8 @@ def contours_arrow(
     ----------
     source : NDArray
         2D numpy array of raster values (uint8/16/32, int16/32, float32/64).
+        C-contiguous, or a view whose rows are contiguous such as
+        ``a[r0:r1, c0:c1]``; contours copy such views into a contiguous buffer.
     thresholds : list[float]
         Break values. Bands are formed from consecutive pairs.
         At least 2 thresholds required.

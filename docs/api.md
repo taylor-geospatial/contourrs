@@ -11,6 +11,8 @@ def shapes(
     connectivity: int = 4,
     transform: Affine | tuple[float, ...] | None = None,
     nodata: int | float | None = None,
+    *,
+    keep: NDArray[np.bool_] | None = None,
 ) -> list[tuple[dict, float]]
 ```
 
@@ -25,6 +27,7 @@ Extract polygon shapes from a raster array.
 | `connectivity` | `int` | `4` | Pixel neighborhood: `4` or `8` |
 | `transform` | `Affine \| tuple[float, ...]` | `None` | `affine.Affine` or `(a, b, c, d, e, f)` |
 | `nodata` | `int \| float` | `None` | Exclude pixels equal to this value; `np.nan` excludes NaNs |
+| `keep` | `NDArray[np.bool_]` | `None` | 1D lookup table indexed by label value; trace only labels `v` with `keep[v]` (integer sources) |
 
 **Returns:** `list[tuple[dict, float]]` — GeoJSON geometry dicts paired with pixel values. Returns an eager list; `rasterio.features.shapes` returns an iterator.
 
@@ -64,6 +67,8 @@ def shapes_arrow(
     connectivity: int = 4,
     transform: Affine | tuple[float, ...] | None = None,
     nodata: int | float | None = None,
+    *,
+    keep: NDArray[np.bool_] | None = None,
 ) -> pyarrow.Table
 ```
 
@@ -175,8 +180,9 @@ pq.write_table(table, "contours.parquet")
 
 ## Supported dtypes
 
-All functions require two-dimensional, C-contiguous arrays.
-Use `np.ascontiguousarray(source)` after slicing or transposing an array if needed; masks must also be C-contiguous.
+All functions take two-dimensional arrays whose rows are contiguous: C-contiguous arrays and windows of them such as `labels[r0:r1, c0:c1]`.
+`shapes()` and `shapes_arrow()` read such windows, and windowed masks, in place without copying; the contour functions copy them into a contiguous buffer first.
+Other layouts (Fortran order, transposes, column steps such as `a[:, ::2]`) raise `ValueError`; pass `np.ascontiguousarray(source)` for those.
 All functions accept the following input types, and output coordinates use `f64`.
 
 | Input dtype | Python type | Precision |
@@ -202,6 +208,14 @@ Masked and nonfinite samples are excluded from contour regions.
 - `nodata=` is optional sugar for building that exclusion mask from the source array
 - If both `mask` and `nodata` are passed, the effective mask is `mask & (source != nodata)`
 - `nodata=np.nan` excludes NaN pixels
+- `keep=` (shapes only, integer sources) is a 1D bool lookup table indexed by label value: a pixel with value `v` is traced only if `0 <= v < len(keep)` and `keep[v]`. Negative and out-of-range values are excluded.
+- `keep=` combines with `mask` and `nodata` by AND. It is evaluated per pixel, so no raster-sized mask is built; the output equals `shapes(labels, mask=keep[labels])` for in-range labels, with the same polygons in the same order.
+
+```python
+keep = np.zeros(labels.max() + 1, dtype=bool)
+keep[field_ids] = True
+table = shapes_arrow(labels[:, c0:c1], keep=keep, transform=window_transform)
+```
 
 ## Coordinate reference systems
 

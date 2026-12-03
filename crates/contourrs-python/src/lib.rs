@@ -9,30 +9,32 @@ use pyo3::types::PyModuleMethods;
 use pyo3::{pyfunction, pymodule, wrap_pyfunction};
 
 #[pyfunction]
-#[pyo3(signature = (source, mask=None, connectivity=4, transform=None))]
+#[pyo3(signature = (source, mask=None, connectivity=4, transform=None, *, keep=None))]
 fn shapes<'py>(
     py: Python<'py>,
     source: &Bound<'py, PyAny>,
     mask: Option<&Bound<'py, PyAny>>,
     connectivity: u8,
     transform: Transform,
+    keep: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let operation = Operation::Shapes(input::parse_connectivity(connectivity)?);
-    let polygons = input::polygons(py, source, mask, operation, transform)?;
+    let polygons = input::polygons(py, source, mask, keep, operation, transform)?;
     output::polygons_to_geojson_list(py, &polygons)
 }
 
 #[pyfunction]
-#[pyo3(signature = (source, mask=None, connectivity=4, transform=None))]
+#[pyo3(signature = (source, mask=None, connectivity=4, transform=None, *, keep=None))]
 fn shapes_arrow<'py>(
     py: Python<'py>,
     source: &Bound<'py, PyAny>,
     mask: Option<&Bound<'py, PyAny>>,
     connectivity: u8,
     transform: Transform,
+    keep: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let operation = Operation::Shapes(input::parse_connectivity(connectivity)?);
-    let polygons = input::polygons(py, source, mask, operation, transform)?;
+    let polygons = input::polygons(py, source, mask, keep, operation, transform)?;
     output::polygons_to_arrow_table(py, &polygons)
 }
 
@@ -49,6 +51,7 @@ fn contours<'py>(
         py,
         source,
         mask,
+        None,
         Operation::Contours(&thresholds),
         transform,
     )?;
@@ -68,6 +71,7 @@ fn contours_arrow<'py>(
         py,
         source,
         mask,
+        None,
         Operation::Contours(&thresholds),
         transform,
     )?;
