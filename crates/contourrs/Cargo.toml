@@ -18,4 +18,4 @@ geo-types.workspace = true
 rayon = "1.12.0"
 rustc-hash = "2.1.3"
 rstar = "0.14.0"
-geo = "0.33.1"
+geo = "0.34.0"
